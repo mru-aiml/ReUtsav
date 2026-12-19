@@ -27,9 +27,11 @@ class ErrorEnvelope(BaseModel):
 
 def _actor(request: Request) -> ActorContext:
     actor = getattr(request.state, "actor_context", None)
-    if isinstance(actor, ActorContext) and actor.user_id:
+    # Trust only middleware-populated context derived from verified credentials.
+    # Duck-typing allows the backend's equivalent ActorContext without importing
+    # the backend package from the AI module.
+    if actor and getattr(actor, "user_id", None) and callable(getattr(actor, "has_role", None)):
         return actor
-    # Integration contract: authentication middleware must set this from verified credentials.
     raise HTTPException(status_code=401, detail={"code": "UNAUTHORIZED", "message": "Authentication is required"})
 
 def _rate_limit(request: Request, actor: ActorContext):
