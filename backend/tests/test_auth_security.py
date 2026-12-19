@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from backend.app import main as backend_main
 from backend.app.main import DB, app
+from backend.app.security import reset_rate_limits
 
 
 @pytest.fixture()
@@ -17,6 +18,7 @@ def client():
     # Keep seeded users; reset all mutable state so tests are independent.
     for table in ("weddings", "food", "flowers", "requests", "sessions"):
         DB[table].clear()
+    reset_rate_limits()
     with TestClient(app) as test_client:
         yield test_client
 
@@ -163,7 +165,7 @@ def test_core_food_workflow_still_works_with_session_tokens(client):
     assert completed.status_code == 200, completed.text
     assert completed.json()["status"] == "COMPLETED"
 
-    impact = client.get("/api/v1/impact/platform")
+    impact = client.get("/api/v1/impact/platform", headers=h_org)
     assert impact.status_code == 200
     assert impact.json()["foodKg"] >= 5
 
