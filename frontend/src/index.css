@@ -1,0 +1,8 @@
+@tailwind base;@tailwind components;@tailwind utilities;
+body{@apply text-stone-800 font-sans;background:linear-gradient(rgba(255,247,233,.94),rgba(255,247,233,.94)),url(/img/collage.jpg) center/cover fixed #FFF7E9}
+.arch{border-radius:999px 999px 24px 24px}
+h1,h2,h3{@apply font-serif text-plum}
+:focus-visible{outline:2px solid #6A1B9A;outline-offset:2px}
+@keyframes pop{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.pop{animation:pop .25s ease-out}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
