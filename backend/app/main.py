@@ -1,7 +1,9 @@
 """ReUtsav API. In-memory store behind DB so DynamoDB repositories can replace it.
-Dev auth only: send "Authorization: Bearer <userId>". Use Cognito or signed tokens before any pilot."""
-import hashlib, re
-from datetime import datetime, timezone
+Dev auth only: login/register issue an opaque session token; send it as
+"Authorization: Bearer <token>". Raw user IDs are never accepted as credentials.
+Use Cognito or signed tokens before any pilot."""
+import hashlib, re, secrets
+from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
 from uuid import uuid4
 from fastapi import APIRouter, Depends, FastAPI, Header, Request
@@ -18,16 +20,31 @@ class ApiError(Exception):
 now = lambda: datetime.now(timezone.utc).isoformat()
 nid = lambda p: f"{p}_{uuid4().hex[:6]}"
 h = lambda p: hashlib.sha256(p.encode()).hexdigest()
+SESSION_TTL = timedelta(hours=24)
 def U(i, n, e, r, c, v=True, **x): return dict(userId=i, name=n, email=e, role=r, city=c, verified=v, createdAt=now(), pw=h("demo1234"), **x)
 DB = {"users": {u["userId"]: u for u in [
     U("org_1", "Priya Sharma", "priya@example.com", "ORGANIZER", "Pune"),
     U("adm_1", "ReUtsav Admin", "admin@reutsav.in", "ADMIN", "Pune"),
     U("ngo_1", "Annapurna Foundation", "help@annapurna.org", "NGO", "Pune", accepts=["VEG", "NON_VEG"], distanceKm=3.1),
     U("rec_1", "Phool Upcycle Co.", "hello@phool.in", "RECYCLER", "Pune", accepts=["Marigold", "Rose"], distanceKm=4.2)]},
-    "weddings": {}, "food": {}, "flowers": {}, "requests": {}}
+    "weddings": {}, "food": {}, "flowers": {}, "requests": {}, "sessions": {}}
+
+def issue_token(user_id: str) -> str:
+    """Create an opaque, expiring session token. Never use the raw user ID."""
+    token = secrets.token_urlsafe(32)
+    DB["sessions"][token] = {"userId": user_id, "expiresAt": (datetime.now(timezone.utc) + SESSION_TTL).isoformat()}
+    return token
 
 def me(authorization: Optional[str] = Header(None)):
-    u = DB["users"].get((authorization or "").removeprefix("Bearer ").strip())
+    scheme, _, token = (authorization or "").partition(" ")
+    token = token.strip()
+    if scheme.lower() != "bearer" or not token: raise ApiError("UNAUTHORIZED", "Please log in", 401)
+    session = DB["sessions"].get(token)
+    if not session: raise ApiError("UNAUTHORIZED", "Please log in", 401)
+    if datetime.fromisoformat(session["expiresAt"]) <= datetime.now(timezone.utc):
+        DB["sessions"].pop(token, None)
+        raise ApiError("UNAUTHORIZED", "Please log in", 401)
+    u = DB["users"].get(session["userId"])
     if not u: raise ApiError("UNAUTHORIZED", "Please log in", 401)
     return u
 def need(u, *roles):
@@ -61,12 +78,12 @@ def register(b: RegisterIn):
     if any(u["email"] == b.email for u in DB["users"].values()): raise ApiError("DUPLICATE", "Email already registered", 409)
     u = U(nid("usr"), b.name, b.email, b.role, b.city, v=b.role == "ORGANIZER"); u["pw"] = h(b.password)
     if b.role != "ORGANIZER": u.update(accepts=["VEG"] if b.role == "NGO" else ["Marigold", "Rose"], distanceKm=5)
-    DB["users"][u["userId"]] = u; return {"success": True, "token": u["userId"], "user": pub(u)}
+    DB["users"][u["userId"]] = u; return {"success": True, "token": issue_token(u["userId"]), "user": pub(u)}
 @r.post("/auth/login")
 def login(b: LoginIn):
     u = next((x for x in DB["users"].values() if x["email"] == b.email and x["pw"] == h(b.password)), None)
     if not u: raise ApiError("INVALID_LOGIN", "Wrong email or password", 401)
-    return {"success": True, "token": u["userId"], "user": pub(u)}
+    return {"success": True, "token": issue_token(u["userId"]), "user": pub(u)}
 @r.get("/users/me")
 def profile(u=Depends(me)): return {"success": True, "user": pub(u)}
 @r.get("/users/partners")
