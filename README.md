@@ -1,5 +1,6 @@
 # ReUtsav
 
+<<<<<<< HEAD
 `backend/` FastAPI (in-memory store) and `frontend/` React + Vite + TypeScript + Tailwind. The frontend now calls the backend; there is no mock data.
 
 ## Run (two terminals)
@@ -26,3 +27,14 @@ Clicking through the UI in a browser, responsive layouts, and image upload (phot
 
 ## Not built yet
 Chat-style AI assistant (current page is a form with a local parser), richer Impact charts, separate Request Management page, separate prep/expiry time fields, multi-step listing form, profile page, listing details page. Landing stats show 0 until logged in. Dev auth only; DynamoDB, S3, Strands and Bedrock are not integrated.
+=======
+ReUtsav helps wedding organizers route surplus food and flowers to recovery partners. Its AI assistant prepares editable drafts, explains approved workflows, and can summarize backend-provided matches and request states. It does not publish listings or make safety or transaction decisions.
+
+## AI module quick start
+
+Use Python 3.11 or 3.12. Install dependencies and configure Groq by following [AI_SETUP.md](AI_SETUP.md). The AI implementation lives under `app/agents`, `app/tools`, and `app/api.py`. Backend service interfaces and authentication expectations are documented in [AI_INTEGRATION.md](AI_INTEGRATION.md).
+
+Run `python -m pytest` from the repository root. Tests do not require a Groq API key. To mount the optional API router in an existing FastAPI application, include `app.api.router` after the application's trusted authentication middleware is configured.
+
+The backend API contract is documented in [api.md](api.md), and the food safety policy is in [foodsafety.md](foodsafety.md).
+>>>>>>> 231b7ae (Add ReUtsav AI agent foundation)
