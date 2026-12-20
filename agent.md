@@ -9,10 +9,10 @@ The ReUtsav assistant helps users describe surplus resources, understand workflo
 ## 2. Technology
 
 - Agent framework: Strands Agents.
-- Model provider: Amazon Bedrock.
+- Model provider: Groq through its OpenAI-compatible endpoint and the Strands OpenAI-compatible provider.
 - Runtime: Python service embedded in FastAPI for the MVP.
 - Tools: narrow, typed Python functions that call ReUtsav domain services.
-- Region/model: choose only after confirming Bedrock model access, inference profile requirements, quotas, and region support in the AWS account.
+- Configure `GROQ_API_KEY`, `GROQ_MODEL_ID`, and `GROQ_BASE_URL` in the server environment. Never require AWS credentials for model inference.
 
 ## 3. Supported capabilities
 

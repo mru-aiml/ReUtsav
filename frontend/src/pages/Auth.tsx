@@ -2,7 +2,7 @@ import { FormEvent, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { mapU, useData } from '../context/DataContext'
-import { api, setToken } from '../services/api'
+import { api } from '../services/api'
 import { Btn, Card, Field, Logo, inp } from '../components/ui'
 import { Role } from '../types'
 
@@ -19,7 +19,7 @@ export function Login() {
     if (pw.length < 6) er.pw = 'Password must have at least 6 characters'
     setErr(er); if (Object.keys(er).length) return
     setBusy(true)
-    try { const r = await api('/auth/login', 'POST', { email, password: pw }); setToken(r.token); login(mapU(r.user)); await refresh(); notify(`Welcome, ${r.user.name}`); nav('/app') }
+    try { const r = await api('/auth/login', 'POST', { email, password: pw }); login(mapU(r.user)); await refresh(); notify(`Welcome, ${r.user.name}`); nav('/app') }
     catch (x: any) { setErr({ email: x.message }) } finally { setBusy(false) }
   }
   return <Shell title="Log in">
@@ -27,9 +27,9 @@ export function Login() {
       <Field label="Email" error={err.email}><input className={inp} value={email} onChange={e => setEmail(e.target.value)} /></Field>
       <Field label="Password" error={err.pw}><input type="password" className={inp} value={pw} onChange={e => setPw(e.target.value)} /></Field>
       <Btn busy={busy} className="w-full">Log in</Btn></form>
-    <div className="border-t pt-3"><p className="mb-2 text-xs text-stone-500">Demo accounts (any password of 6+ characters)</p>
+    <div className="border-t pt-3"><p className="mb-2 text-xs text-stone-500">Demo accounts — select an email, then use the shared demo password from the README</p>
       <div className="flex flex-wrap gap-2">{[['priya@example.com', 'organizer'], ['help@annapurna.org', 'ngo'], ['hello@phool.in', 'recycler'], ['admin@reutsav.in', 'admin']].map(([m, n]) =>
-        <button key={m} className="rounded-full bg-cream px-3 py-1 text-xs text-plum" onClick={() => { setEmail(m); setPw('demo1234') }}>{n}</button>)}</div></div>
+        <button key={m} className="rounded-full bg-cream px-3 py-1 text-xs text-plum" onClick={() => setEmail(m)}>{n}</button>)}</div></div>
     <p className="text-sm">New here? <Link className="text-plum underline" to="/register">Create an account</Link></p>
   </Shell>
 }

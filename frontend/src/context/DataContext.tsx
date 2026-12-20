@@ -1,6 +1,6 @@
 import { createContext, ReactNode, useCallback, useContext, useState } from 'react'
 import { Listing, LType, Req, User, Wedding } from '../types'
-import { api, setToken } from '../services/api'
+import { api } from '../services/api'
 import type { Match } from '../services/matching'
 
 export const mapU = (u: any): User => ({ id: u.userId, name: u.name, email: u.email, role: u.role, city: u.city, verified: u.verified, accepts: u.accepts, distanceKm: u.distanceKm })
@@ -14,7 +14,7 @@ const mapW = (w: any): Wedding => ({ id: w.weddingId, organizerId: w.organizerId
 type Extra = { cat?: string; storage?: string; cond?: string; contam?: string }
 interface Ctx {
   users: User[]; weddings: Wedding[]; listings: Listing[]; requests: Req[]; toast: { msg: string; err?: boolean } | null; loading: boolean; error: string | null
-  notify: (msg: string, err?: boolean) => void; refresh: () => Promise<void>
+  notify: (msg: string, err?: boolean) => void; refresh: () => Promise<void>; reset: () => void
   addWedding: (w: Omit<Wedding, 'id'>) => Promise<boolean>
   addListing: (l: Omit<Listing, 'id' | 'status'>, x?: Extra) => Promise<boolean>
   review: (id: string, s: 'ELIGIBLE' | 'REJECTED') => Promise<void>
@@ -32,6 +32,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [users, setU] = useState<User[]>([]), [weddings, setW] = useState<Wedding[]>([]), [listings, setL] = useState<Listing[]>([]), [requests, setR] = useState<Req[]>([])
   const [toast, setToast] = useState<Ctx['toast']>(null), [loading, setLoading] = useState(false), [error, setError] = useState<string | null>(null)
   const notify = useCallback((msg: string, err?: boolean) => { setToast({ msg, err }); setTimeout(() => setToast(null), 3500) }, [])
+  // Clears every actor-scoped cache. Called on logout, account switch and session expiry.
+  const reset = useCallback(() => {
+    setU([]); setW([]); setL([]); setR([]); setError(null); setToast(null)
+  }, [])
   const refresh = useCallback(async () => {
     setLoading(true)
     try {
@@ -60,6 +64,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const confirmPickup: Ctx['confirmPickup'] = async id => { await act(async () => { const r = await api(`/requests/${id}/complete`, 'POST'); return r.status === 'COMPLETED' ? 'Collection confirmed by both sides' : 'Confirmed. Waiting for the other side' }) }
   const fetchMatches: Ctx['fetchMatches'] = async l => (await api(`/matching/${l.type === 'FOOD' ? 'food' : 'flowers'}/${l.id}`, 'POST')).recommendations.map((m: any) => ({
     partner: { id: m.partnerId, name: m.partnerName, email: '', role: l.type === 'FOOD' ? 'NGO' : 'RECYCLER', city: l.city, verified: true } as User, score: m.compatibilityScore, reason: m.reason }))
-  const register: Ctx['register'] = async u => { const r = await api('/auth/register', 'POST', u); setToken(r.token); return mapU(r.user) }
-  return <C.Provider value={{ users, weddings, listings, requests, toast, loading, error, notify, refresh, addWedding, addListing, review, verify, requestListing, setReq, confirmPickup, fetchMatches, register }}>{children}</C.Provider>
+  const register: Ctx['register'] = async u => { const r = await api('/auth/register', 'POST', u); return mapU(r.user) }
+  return <C.Provider value={{ users, weddings, listings, requests, toast, loading, error, notify, refresh, reset, addWedding, addListing, review, verify, requestListing, setReq, confirmPickup, fetchMatches, register }}>{children}</C.Provider>
 }
