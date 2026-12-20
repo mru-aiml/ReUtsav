@@ -7,5 +7,6 @@ export const useAuth = () => useContext(A)
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null), { refresh } = useData()
   useEffect(() => { if (getToken()) api('/users/me').then(r => { setUser(mapU(r.user)); refresh() }).catch(() => setToken(null)) }, [])
-  return <A.Provider value={{ user, login: setUser, logout: () => setUser(null) }}>{children}</A.Provider>
+  const logout = () => { api('/auth/logout', 'POST').catch(() => {}); setToken(null); setUser(null) }
+  return <A.Provider value={{ user, login: setUser, logout }}>{children}</A.Provider>
 }
