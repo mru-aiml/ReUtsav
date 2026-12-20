@@ -1,6 +1,6 @@
 from __future__ import annotations
 from typing import Any, Callable
-from app.agents.context import ActorContext
+from ..agents.context import ActorContext
 
 _EXPLANATIONS = {
     "PENDING": "The request is waiting for the listing owner or partner to respond.",

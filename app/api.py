@@ -9,13 +9,13 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from app.agents.config import Settings
-from app.agents.context import ActorContext
-from app.agents.reutsav_agent import AgentUnavailable, create_agent
-from app.agents.schemas import AgentResponse, ChatRequest, ParseListingRequest, RecommendationRequest
-from app.tools.flower_matching import find_flower_recyclers
-from app.tools.food_matching import find_food_recipients
-from app.tools.listing_parser import parse_waste_listing
+from .agents.config import Settings
+from .agents.context import ActorContext
+from .agents.reutsav_agent import AgentUnavailable, create_agent
+from .agents.schemas import AgentResponse, ChatRequest, ParseListingRequest, RecommendationRequest
+from .tools.flower_matching import find_flower_recyclers
+from .tools.food_matching import find_food_recipients
+from .tools.listing_parser import parse_waste_listing
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/agent", tags=["agent"])

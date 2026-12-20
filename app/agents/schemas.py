@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class ListingType(str, Enum):
@@ -71,3 +71,56 @@ class AgentResponse(BaseModel):
     matches: list[dict[str, Any]] | None = None
     requiresUserConfirmation: bool = False
     error: dict[str, str] | None = None
+
+
+class ExtractionFieldsBase(BaseModel):
+    """Shape shared by AI extraction drafts.
+
+    quantityKg is intentionally unconstrained here so the service can normalise
+    invalid model output to null + missingFields instead of inventing a value.
+    """
+    model_config = ConfigDict(extra="forbid")
+    quantityKg: float | None = None
+    recoveryMode: RecoveryMode | None = None
+    askingPrice: float | None = Field(default=None, ge=0)
+    pickupDeadline: str | None = None
+    city: str | None = None
+    missingFields: list[str] = Field(default_factory=list)
+
+
+class AIFoodFields(ExtractionFieldsBase):
+    foodName: str | None = None
+    category: str | None = None
+    preparedAt: str | None = None
+    storageCondition: str | None = None
+    storageDetails: str | None = None
+
+
+class AIFlowerFields(ExtractionFieldsBase):
+    flowerType: str | None = None
+    condition: str | None = None
+    contamination: list[str] | None = None
+
+
+class ListingExtractionDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    listingType: ListingType
+    fields: AIFoodFields | AIFlowerFields
+
+    @model_validator(mode="after")
+    def check_shape(self) -> "ListingExtractionDraft":
+        if self.listingType is ListingType.FOOD and not isinstance(self.fields, AIFoodFields):
+            raise ValueError("FOOD draft must use food fields")
+        if self.listingType is ListingType.FLOWER and not isinstance(self.fields, AIFlowerFields):
+            raise ValueError("FLOWER draft must use flower fields")
+        return self
+
+
+class ListingExtractionResult(BaseModel):
+    """Structured output contract for POST /api/v1/agent/parse-listing."""
+    model_config = ConfigDict(extra="forbid")
+    drafts: list[ListingExtractionDraft] = Field(min_length=1, max_length=2)
+    requiresUserConfirmation: Literal[True] = True
+    humanReviewRequired: Literal[True] = True
+    published: Literal[False] = False
+    securityNote: str | None = None

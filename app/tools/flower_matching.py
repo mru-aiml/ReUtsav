@@ -1,6 +1,6 @@
 from __future__ import annotations
 from typing import Any, Callable
-from app.agents.context import ActorContext
+from ..agents.context import ActorContext
 
 def find_flower_recyclers(flower_id: str, actor: ActorContext, service: Callable[[str, ActorContext], list[dict[str, Any]]]) -> dict[str, Any]:
     if not actor.user_id or not actor.has_role("ORGANIZER", "ADMIN"):
