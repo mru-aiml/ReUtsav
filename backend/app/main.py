@@ -19,6 +19,7 @@ from app.core.config import Settings, get_settings
 from app.core.errors import ApiError, DatabaseUnavailableError
 from app.core.logging import configure_logging
 from app.database.connection import DatabaseContainer
+from app.demo_seed import maybe_seed_demo_data
 
 
 def create_app(
@@ -32,6 +33,11 @@ def create_app(
 
     db = DatabaseContainer(cfg, boto_resource=boto_resource, boto_client=boto_client)
     services = build_services(cfg, db)
+
+    # Opt-in demo data for development deployments (local_json only). Requires
+    # ALLOW_DEMO_SEED=true, is idempotent via a marker audit event, never seeds
+    # in production or with DynamoDB, and never blocks startup on failure.
+    maybe_seed_demo_data(db, services, cfg, logger=logger)
 
     app = FastAPI(
         title="ReUtsav API",
