@@ -50,7 +50,7 @@ function Organizer() {
           <div className="flex flex-wrap items-center gap-2"><Badge s={r.status} />
             {r.status === 'PENDING' && <><input type="datetime-local" aria-label="Pickup time" className={inp + ' w-48'} onChange={e => setPick({ ...pick, [r.id]: e.target.value })} />
               <Btn onClick={() => accept(r.id)}><Check size={14} />Accept</Btn><Btn v="d" onClick={() => setReq(r.id, 'REJECTED')}><X size={14} />Reject</Btn></>}
-            {r.status === 'ACCEPTED' && (r.confirmed?.includes('O') ? <span className="text-xs text-stone-500">Waiting for partner</span> : <Btn onClick={() => window.confirm('Confirm that collection took place?') && confirmPickup(r.id, 'O')}>Confirm collection</Btn>)}</div></div>) })}</div>
+            {['ACCEPTED', 'PICKUP_SCHEDULED', 'COLLECTED'].includes(r.status) && (r.confirmed?.includes('O') ? <span className="text-xs text-stone-500">Waiting for partner</span> : <Btn onClick={() => window.confirm('Confirm that collection took place?') && confirmPickup(r.id, 'O')}>Confirm collection</Btn>)}</div></div>) })}</div>
         : <Empty text="No requests yet. They appear here when partners respond to your listings." />}</Card>
   </>
 }
@@ -66,12 +66,12 @@ function Partner() {
       {(() => { const av = listings.filter(l => l.status === 'AVAILABLE' && l.type === (user!.role === 'NGO' ? 'FOOD' : 'FLOWER') && (l.type === 'FLOWER' || l.safety === 'ELIGIBLE')).slice(0, 3)
         return av.length ? <ul className="space-y-2">{av.map(l => <li key={l.id} className="flex justify-between rounded-xl border p-3 text-sm"><span><b>{l.title}</b> · {l.qty} kg · {l.city}</span><Badge s={l.status} /></li>)}</ul> : <Empty text="Nothing available right now." /> })()}</Card>
     <Card><h2 className="mb-3 text-lg">Your requests</h2>{mine.length ? <div className="space-y-2">{mine.map(r => <div key={r.id} className="flex items-center justify-between rounded-xl border p-3 text-sm">
-      <span>{r.qty} kg · {listings.find(l => l.id === r.listingId)?.title ?? 'Earlier collection'}{r.pickup && ` · pickup ${new Date(r.pickup).toLocaleString()}`}</span><span className="flex items-center gap-2"><Badge s={r.status} />{r.status === 'ACCEPTED' && (r.confirmed?.includes('P') ? <span className="text-xs text-stone-500">Waiting for organizer</span> : <Btn onClick={() => window.confirm('Confirm that you collected this?') && confirmPickup(r.id, 'P')}>Confirm collection</Btn>)}</span></div>)}</div>
+      <span>{r.qty} kg · {listings.find(l => l.id === r.listingId)?.title ?? 'Earlier collection'}{r.pickup && ` · pickup ${new Date(r.pickup).toLocaleString()}`}</span><span className="flex items-center gap-2"><Badge s={r.status} />{['ACCEPTED', 'PICKUP_SCHEDULED', 'COLLECTED'].includes(r.status) && (r.confirmed?.includes('P') ? <span className="text-xs text-stone-500">Waiting for organizer</span> : <Btn onClick={() => window.confirm('Confirm that you collected this?') && confirmPickup(r.id, 'P')}>Confirm collection</Btn>)}</span></div>)}</div>
       : <Empty text="You have not requested anything yet. Browse FoodLoop or FlowerLoop to find listings." />}</Card></>
 }
 
 function Admin() {
-  const { users, listings, review, verify } = useData(), pend = listings.filter(l => l.type === 'FOOD' && l.safety === 'PENDING')
+  const { users, listings, review, verify } = useData(), pend = listings.filter(l => l.type === 'FOOD' && (l.safety === 'PENDING' || l.safety === 'PENDING_REVIEW' || l.safety === 'NEEDS_INFORMATION'))
   return <>
     <h1 className="text-2xl">Admin dashboard</h1>
     <Card><h2 className="mb-3 flex items-center gap-2 text-lg"><ShieldCheck size={18} />Food safety reviews</h2>{pend.length ? pend.map(l => <div key={l.id} className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">

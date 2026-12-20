@@ -1,0 +1,379 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: ReUtsav Backend — FastAPI (Mangum) on Lambda, API Gateway HTTP API, DynamoDB, Private S3
+
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, staging, prod]
+  CorsAllowedOrigins:
+    Type: String
+    Default: https://your-amplify-domain.amplifyapp.com
+    Description: Comma-separated explicit HTTPS origins allowed by CORS
+  CursorSigningSecret:
+    Type: String
+    NoEcho: true
+    Description: Secret used to sign opaque pagination cursors (store in Secrets Manager/SSM for prod)
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 20
+    MemorySize: 512
+    Tracing: Active
+    Environment:
+      Variables:
+        APP_ENV: !If [IsProd, production, development]
+        STORAGE_BACKEND: dynamodb
+        DYNAMODB_TABLE_PREFIX: !Sub "reutsav-${Environment}-"
+        S3_BUCKET_NAME: !Ref ListingImagesBucket
+        COOKIE_SECURE: "true"
+        COOKIE_SAMESITE: lax
+        CORS_ALLOWED_ORIGINS: !Ref CorsAllowedOrigins
+        CURSOR_SIGNING_SECRET: !Ref CursorSigningSecret
+        RATE_LIMIT_ENABLED: "true"
+
+Conditions:
+  IsProd: !Equals [!Ref Environment, prod]
+
+Resources:
+  # ---------------- Compute & API Gateway ----------------
+  ReUtsavApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: app.main.handler
+      Events:
+        HttpApiProxy:
+          Type: HttpApi
+          Properties:
+            Path: /{proxy+}
+            Method: ANY
+        HttpApiRoot:
+          Type: HttpApi
+          Properties:
+            Path: /
+            Method: ANY
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:DeleteItem
+                - dynamodb:Query
+                - dynamodb:BatchGetItem
+                - dynamodb:ConditionCheckItem
+                - dynamodb:DescribeTable
+              Resource:
+                - !GetAtt UsersTable.Arn
+                - !Sub "${UsersTable.Arn}/index/*"
+                - !GetAtt OrganizationsTable.Arn
+                - !Sub "${OrganizationsTable.Arn}/index/*"
+                - !GetAtt WeddingsTable.Arn
+                - !Sub "${WeddingsTable.Arn}/index/*"
+                - !GetAtt FoodListingsTable.Arn
+                - !Sub "${FoodListingsTable.Arn}/index/*"
+                - !GetAtt FlowerListingsTable.Arn
+                - !Sub "${FlowerListingsTable.Arn}/index/*"
+                - !GetAtt RecoveryRequestsTable.Arn
+                - !Sub "${RecoveryRequestsTable.Arn}/index/*"
+                - !GetAtt SessionsTable.Arn
+                - !Sub "${SessionsTable.Arn}/index/*"
+                - !GetAtt RateLimitsTable.Arn
+                - !GetAtt AuditEventsTable.Arn
+                - !Sub "${AuditEventsTable.Arn}/index/*"
+                - !GetAtt NotificationsTable.Arn
+                - !GetAtt UniqueKeysTable.Arn
+            - Effect: Allow
+              Action:
+                - s3:PutObject
+                - s3:GetObject
+                - s3:DeleteObject
+              Resource: !Sub "${ListingImagesBucket.Arn}/listings/*"
+
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${ReUtsavApiFunction}"
+      RetentionInDays: 14
+
+  # ---------------- Private S3 Bucket ----------------
+  ListingImagesBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: AbortIncompleteMultipart
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+
+  # ---------------- DynamoDB Tables (On-Demand + SSE) ----------------
+  UsersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "reutsav-${Environment}-Users"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: userId, AttributeType: S }
+        - { AttributeName: email, AttributeType: S }
+      KeySchema:
+        - { AttributeName: userId, KeyType: HASH }
+      GlobalSecondaryIndexes:
+        - IndexName: email-index
+          KeySchema:
+            - { AttributeName: email, KeyType: HASH }
+          Projection: { ProjectionType: ALL }
+
+  OrganizationsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "reutsav-${Environment}-Organizations"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: organizationId, AttributeType: S }
+        - { AttributeName: organizationType, AttributeType: S }
+        - { AttributeName: verificationCitySort, AttributeType: S }
+        - { AttributeName: ownerUserId, AttributeType: S }
+      KeySchema:
+        - { AttributeName: organizationId, KeyType: HASH }
+      GlobalSecondaryIndexes:
+        - IndexName: type-verification-index
+          KeySchema:
+            - { AttributeName: organizationType, KeyType: HASH }
+            - { AttributeName: verificationCitySort, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+        - IndexName: ownerUserId-index
+          KeySchema:
+            - { AttributeName: ownerUserId, KeyType: HASH }
+          Projection: { ProjectionType: ALL }
+
+  WeddingsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "reutsav-${Environment}-Weddings"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: weddingId, AttributeType: S }
+        - { AttributeName: organizerId, AttributeType: S }
+        - { AttributeName: createdAt, AttributeType: S }
+      KeySchema:
+        - { AttributeName: weddingId, KeyType: HASH }
+      GlobalSecondaryIndexes:
+        - IndexName: organizerId-createdAt-index
+          KeySchema:
+            - { AttributeName: organizerId, KeyType: HASH }
+            - { AttributeName: createdAt, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+
+  FoodListingsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "reutsav-${Environment}-FoodListings"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: foodId, AttributeType: S }
+        - { AttributeName: organizerId, AttributeType: S }
+        - { AttributeName: createdAt, AttributeType: S }
+        - { AttributeName: cityLower, AttributeType: S }
+        - { AttributeName: statusDeadlineSort, AttributeType: S }
+        - { AttributeName: safetyStatus, AttributeType: S }
+      KeySchema:
+        - { AttributeName: foodId, KeyType: HASH }
+      GlobalSecondaryIndexes:
+        - IndexName: organizerId-createdAt-index
+          KeySchema:
+            - { AttributeName: organizerId, KeyType: HASH }
+            - { AttributeName: createdAt, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+        - IndexName: city-status-index
+          KeySchema:
+            - { AttributeName: cityLower, KeyType: HASH }
+            - { AttributeName: statusDeadlineSort, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+        - IndexName: safetyStatus-createdAt-index
+          KeySchema:
+            - { AttributeName: safetyStatus, KeyType: HASH }
+            - { AttributeName: createdAt, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+
+  FlowerListingsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "reutsav-${Environment}-FlowerListings"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: flowerId, AttributeType: S }
+        - { AttributeName: organizerId, AttributeType: S }
+        - { AttributeName: createdAt, AttributeType: S }
+        - { AttributeName: cityLower, AttributeType: S }
+        - { AttributeName: statusDeadlineSort, AttributeType: S }
+        - { AttributeName: listingStatus, AttributeType: S }
+      KeySchema:
+        - { AttributeName: flowerId, KeyType: HASH }
+      GlobalSecondaryIndexes:
+        - IndexName: organizerId-createdAt-index
+          KeySchema:
+            - { AttributeName: organizerId, KeyType: HASH }
+            - { AttributeName: createdAt, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+        - IndexName: city-status-index
+          KeySchema:
+            - { AttributeName: cityLower, KeyType: HASH }
+            - { AttributeName: statusDeadlineSort, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+        - IndexName: status-createdAt-index
+          KeySchema:
+            - { AttributeName: listingStatus, KeyType: HASH }
+            - { AttributeName: createdAt, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+
+  RecoveryRequestsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "reutsav-${Environment}-RecoveryRequests"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: requestId, AttributeType: S }
+        - { AttributeName: organizerId, AttributeType: S }
+        - { AttributeName: recipientId, AttributeType: S }
+        - { AttributeName: statusCreatedSort, AttributeType: S }
+        - { AttributeName: listingId, AttributeType: S }
+        - { AttributeName: createdAt, AttributeType: S }
+        - { AttributeName: status, AttributeType: S }
+        - { AttributeName: completedAtSort, AttributeType: S }
+      KeySchema:
+        - { AttributeName: requestId, KeyType: HASH }
+      GlobalSecondaryIndexes:
+        - IndexName: organizerId-status-index
+          KeySchema:
+            - { AttributeName: organizerId, KeyType: HASH }
+            - { AttributeName: statusCreatedSort, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+        - IndexName: recipientId-status-index
+          KeySchema:
+            - { AttributeName: recipientId, KeyType: HASH }
+            - { AttributeName: statusCreatedSort, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+        - IndexName: listingId-createdAt-index
+          KeySchema:
+            - { AttributeName: listingId, KeyType: HASH }
+            - { AttributeName: createdAt, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+        - IndexName: status-completedAt-index
+          KeySchema:
+            - { AttributeName: status, KeyType: HASH }
+            - { AttributeName: completedAtSort, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+
+  SessionsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "reutsav-${Environment}-Sessions"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+      AttributeDefinitions:
+        - { AttributeName: sessionId, AttributeType: S }
+        - { AttributeName: tokenHash, AttributeType: S }
+        - { AttributeName: userId, AttributeType: S }
+      KeySchema:
+        - { AttributeName: sessionId, KeyType: HASH }
+      GlobalSecondaryIndexes:
+        - IndexName: tokenHash-index
+          KeySchema:
+            - { AttributeName: tokenHash, KeyType: HASH }
+          Projection: { ProjectionType: ALL }
+        - IndexName: userId-index
+          KeySchema:
+            - { AttributeName: userId, KeyType: HASH }
+          Projection: { ProjectionType: ALL }
+
+  RateLimitsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "reutsav-${Environment}-RateLimits"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+      AttributeDefinitions:
+        - { AttributeName: bucketKey, AttributeType: S }
+      KeySchema:
+        - { AttributeName: bucketKey, KeyType: HASH }
+
+  AuditEventsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "reutsav-${Environment}-AuditEvents"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: entityId, AttributeType: S }
+        - { AttributeName: sortKey, AttributeType: S }
+        - { AttributeName: resourceType, AttributeType: S }
+      KeySchema:
+        - { AttributeName: entityId, KeyType: HASH }
+        - { AttributeName: sortKey, KeyType: RANGE }
+      GlobalSecondaryIndexes:
+        - IndexName: resourceType-timestamp-index
+          KeySchema:
+            - { AttributeName: resourceType, KeyType: HASH }
+            - { AttributeName: sortKey, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+
+  NotificationsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "reutsav-${Environment}-Notifications"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: recipientUserId, AttributeType: S }
+        - { AttributeName: sortKey, AttributeType: S }
+      KeySchema:
+        - { AttributeName: recipientUserId, KeyType: HASH }
+        - { AttributeName: sortKey, KeyType: RANGE }
+
+  UniqueKeysTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "reutsav-${Environment}-UniqueKeys"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+
+Outputs:
+  ApiUrl:
+    Description: Public HTTPS API Gateway URL
+    Value: !Sub "https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  ImagesBucketName:
+    Description: Private S3 bucket for listing images
+    Value: !Ref ListingImagesBucket

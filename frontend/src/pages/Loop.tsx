@@ -60,7 +60,7 @@ function Row({ l }: { l: Listing }) {
     <p className="text-sm text-stone-600">{l.detail}</p><p className="text-xs text-stone-500">Pick up before {new Date(l.deadline).toLocaleString()}</p>
     {isOwner && <><Btn v="o" onClick={() => { setOpen(!open); if (!open) { setMs(null); fetchMatches(l).then(setMs).catch(e => { setOpen(false); notify(e.message, true) }) } }}><Sparkles size={14} />{open ? 'Hide matches' : 'Find partners'}</Btn>
       {open && (l.type === 'FOOD' && l.safety !== 'ELIGIBLE' ? <p className="text-sm text-amber-700">Matching starts once a reviewer marks this food eligible.</p> : (ms ? <Matches items={ms} /> : <p className="text-sm text-stone-500">Finding partners…</p>))}</>}
-    {partner && l.status === 'AVAILABLE' && (open ? <div className="flex flex-wrap items-end gap-2">
+    {partner && (l.status === 'AVAILABLE' || l.status === 'PARTIALLY_RESERVED') && (open ? <div className="flex flex-wrap items-end gap-2">
       <Field label="Quantity (kg)"><input type="number" className={inp + ' w-24'} value={qty} onChange={e => setQty(e.target.value)} /></Field>
       {l.mode === 'SELL' && <Field label="Your offer (₹)"><input type="number" className={inp + ' w-28'} value={price} onChange={e => setPrice(e.target.value)} /></Field>}
       <Btn busy={busy} onClick={send}>Send request</Btn></div> : <Btn onClick={() => setOpen(true)}>Request this</Btn>)}
@@ -74,7 +74,7 @@ export default function Loop({ type }: { type: LType }) {
     <div><h1 className="text-2xl">{type === 'FOOD' ? 'FoodLoop' : 'FlowerLoop'}</h1><p className="text-sm text-stone-600">{type === 'FOOD' ? 'Surplus food, reviewed for safety before it reaches an NGO.' : 'Used flowers for incense, dhoop and compost.'}</p></div>
     {user!.role === 'ORGANIZER' && <NewListing type={type} />}
     <div className="flex flex-wrap gap-3"><div className="relative min-w-[220px] flex-1"><Search size={16} className="absolute left-3 top-2.5 text-stone-400" /><input aria-label="Search listings" placeholder="Search listings" className={inp + ' pl-9'} value={q} onChange={e => setQ(e.target.value)} /></div>
-      <select aria-label="Filter by status" className={inp + ' w-44'} value={st} onChange={e => setSt(e.target.value)}>{['ALL', 'AVAILABLE', 'REQUESTED', 'COMPLETED'].map(s => <option key={s}>{s}</option>)}</select>
+      <select aria-label="Filter by status" className={inp + ' w-44'} value={st} onChange={e => setSt(e.target.value)}>{['ALL', 'AVAILABLE', 'PARTIALLY_RESERVED', 'RESERVED', 'COMPLETED', 'CANCELLED'].map(s => <option key={s}>{s}</option>)}</select>
       {type === 'FLOWER' && <select aria-label="Filter by flower type" className={inp + ' w-44'} value={ft} onChange={e => setFt(e.target.value)}>{['ALL', 'Marigold', 'Rose', 'Mixed'].map(s => <option key={s}>{s}</option>)}</select>}</div>
     {shown.length ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{shown.map(l => <Row key={l.id} l={l} />)}</div> : <Empty text="No listings match. Clear the search or filter, or create a new listing." />}
   </>

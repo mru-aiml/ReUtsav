@@ -6,7 +6,7 @@ import type { Match } from '../services/matching'
 export const mapU = (u: any): User => ({ id: u.userId, name: u.name, email: u.email, role: u.role, city: u.city, verified: u.verified, accepts: u.accepts, distanceKm: u.distanceKm })
 const mapL = (l: any, type: LType): Listing => ({ id: l.id, type, weddingId: l.weddingId, organizerId: l.organizerId, title: type === 'FOOD' ? l.foodName : l.flowerType, qty: l.quantityKg, city: l.city,
   mode: l.recoveryMode === 'DONATE' ? 'DONATE' : 'SELL', price: l.askingPrice ?? undefined, deadline: l.pickupDeadline, status: l.status, safety: type === 'FOOD' ? l.safetyStatus : undefined,
-  detail: type === 'FOOD' ? `${l.category === 'VEG' ? 'Veg' : 'Non-veg'} · ${l.storageCondition}` : `Condition ${l.condition} · contamination ${String(l.contamination).toLowerCase()}` })
+  detail: type === 'FOOD' ? `${l.category === 'VEG' ? 'Veg' : 'Non-veg'} · ${l.storageCondition}` : `Condition ${l.condition} · contamination ${(Array.isArray(l.contamination) ? l.contamination.join(', ') : String(l.contamination)).toLowerCase()}` })
 const mapR = (q: any): Req => ({ id: q.requestId, listingId: q.listingId, type: q.listingType, recipientId: q.recipientId, recipient: q.recipientName, organizerId: q.organizerId, qty: q.requestedQuantityKg,
   price: q.offeredPrice ?? undefined, status: q.status, pickup: q.pickupTime ?? undefined, confirmed: q.confirmedBy.map((x: string) => (x === 'ORGANIZER' ? 'O' : 'P')) })
 const mapW = (w: any): Wedding => ({ id: w.weddingId, organizerId: w.organizerId, name: w.weddingName, date: w.eventDate, venue: w.venue, guests: w.guestCount, city: w.city })
