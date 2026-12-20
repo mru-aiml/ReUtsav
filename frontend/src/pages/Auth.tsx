@@ -27,10 +27,7 @@ export function Login() {
       <Field label="Email" error={err.email}><input className={inp} value={email} onChange={e => setEmail(e.target.value)} /></Field>
       <Field label="Password" error={err.pw}><input type="password" className={inp} value={pw} onChange={e => setPw(e.target.value)} /></Field>
       <Btn busy={busy} className="w-full">Log in</Btn></form>
-    <div className="border-t pt-3"><p className="mb-2 text-xs text-stone-500">Demo accounts (development seed password <code className="rounded bg-stone-100 px-1">DemoPass#1234</code>) — select an email, then log in</p>
-      <div className="flex flex-wrap gap-2">{[['priya@example.com', 'organizer'], ['help@annapurna.org', 'ngo'], ['hello@phool.in', 'recycler'], ['admin@reutsav.in', 'admin']].map(([m, n]) =>
-        <button key={m} className="rounded-full bg-cream px-3 py-1 text-xs text-plum" onClick={() => setEmail(m)}>{n}</button>)}</div></div>
-    <p className="text-sm">New here? <Link className="text-plum underline" to="/register">Create an account</Link></p>
+    <p className="text-sm">New to ReUtsav? <Link className="text-plum underline" to="/register">Create an account</Link> to get started.</p>
   </Shell>
 }
 
