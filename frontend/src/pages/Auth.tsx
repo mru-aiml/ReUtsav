@@ -16,7 +16,7 @@ export function Login() {
   const go = async (e: FormEvent) => {
     e.preventDefault(); const er: Record<string, string> = {}
     if (!/^\S+@\S+\.\S+$/.test(email)) er.email = 'Enter a valid email address'
-    if (pw.length < 6) er.pw = 'Password must have at least 6 characters'
+    if (!pw) er.pw = 'Enter your password'
     setErr(er); if (Object.keys(er).length) return
     setBusy(true)
     try { const r = await api('/auth/login', 'POST', { email, password: pw }); login(mapU(r.user)); await refresh(); notify(`Welcome, ${r.user.name}`); nav('/app') }
@@ -27,7 +27,7 @@ export function Login() {
       <Field label="Email" error={err.email}><input className={inp} value={email} onChange={e => setEmail(e.target.value)} /></Field>
       <Field label="Password" error={err.pw}><input type="password" className={inp} value={pw} onChange={e => setPw(e.target.value)} /></Field>
       <Btn busy={busy} className="w-full">Log in</Btn></form>
-    <div className="border-t pt-3"><p className="mb-2 text-xs text-stone-500">Demo accounts — select an email, then use the shared demo password from the README</p>
+    <div className="border-t pt-3"><p className="mb-2 text-xs text-stone-500">Demo accounts (development seed password <code className="rounded bg-stone-100 px-1">DemoPass#1234</code>) — select an email, then log in</p>
       <div className="flex flex-wrap gap-2">{[['priya@example.com', 'organizer'], ['help@annapurna.org', 'ngo'], ['hello@phool.in', 'recycler'], ['admin@reutsav.in', 'admin']].map(([m, n]) =>
         <button key={m} className="rounded-full bg-cream px-3 py-1 text-xs text-plum" onClick={() => setEmail(m)}>{n}</button>)}</div></div>
     <p className="text-sm">New here? <Link className="text-plum underline" to="/register">Create an account</Link></p>
@@ -42,7 +42,7 @@ export function Register() {
     e.preventDefault(); const er: Record<string, string> = {}
     if (f.name.trim().length < 2) er.name = 'Enter your name or organisation'
     if (!/^\S+@\S+\.\S+$/.test(f.email)) er.email = 'Enter a valid email address'
-    if (f.password.length < 6) er.password = 'Use at least 6 characters'
+    if (f.password.length < 8) er.password = 'Use at least 8 characters'
     if (!f.city.trim()) er.city = 'Enter your city'
     setErr(er); if (Object.keys(er).length) return
     setBusy(true)

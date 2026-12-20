@@ -5,12 +5,22 @@ import { useAuth } from '../context/AuthContext'
 import { useData } from '../context/DataContext'
 import { Logo, cx } from './ui'
 
+const relTime = (iso: string) => {
+  const then = new Date(iso).getTime()
+  if (!Number.isFinite(then)) return ''
+  const mins = Math.round((Date.now() - then) / 60000)
+  if (mins < 1) return 'just now'
+  if (mins < 60) return `${mins}m ago`
+  const hrs = Math.round(mins / 60)
+  if (hrs < 24) return `${hrs}h ago`
+  return `${Math.round(hrs / 24)}d ago`
+}
+
 export default function Layout() {
-  const { user, hydrated, logout } = useAuth(), { toast, requests, error, loading, refresh } = useData(), [bell, setBell] = useState(false), [open, setOpen] = useState(false), nav = useNavigate()
+  const { user, hydrated, logout } = useAuth(), { toast, notifications, markNotificationRead, error, loading, refresh } = useData(), [bell, setBell] = useState(false), [open, setOpen] = useState(false), nav = useNavigate()
   if (!hydrated) return <div className="grid min-h-screen place-items-center text-sm text-stone-500">Checking your session…</div>
   if (!user) return <Navigate to="/login" replace />
-  const mineR = requests.filter(r => r.organizerId === user.id || r.recipientId === user.id)
-  const notes = mineR.filter(r => user.role === 'ORGANIZER' ? r.status === 'PENDING' : r.status !== 'PENDING').slice(0, 5).map(r => user.role === 'ORGANIZER' ? `${r.recipient} requested ${r.qty} kg` : `Your ${r.qty} kg request was ${r.status.toLowerCase()}`)
+  const unread = notifications.filter(n => !n.readAt)
   const links = [
     { to: '/app', label: 'Dashboard', icon: LayoutDashboard, end: true },
     { to: '/app/food', label: 'FoodLoop', icon: Soup }, { to: '/app/flowers', label: 'FlowerLoop', icon: Flower2 },
@@ -28,8 +38,16 @@ export default function Layout() {
         <header className="flex items-center justify-between border-b border-amber-200/60 bg-white px-4 py-3">
           <button className="md:hidden" aria-label="Open menu" onClick={() => setOpen(true)}><Menu /></button>
           <p className="text-sm"><b>{user.name}</b> <span className="text-stone-500">· {user.role.toLowerCase()}</span></p>
-          <div className="relative ml-auto mr-4"><button aria-label="Notifications" className="relative rounded-full p-2 hover:bg-cream" onClick={() => setBell(!bell)}><Bell size={18} />{notes.length > 0 && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-rose" />}</button>
-            {bell && <div className="pop absolute right-0 z-40 mt-2 w-72 rounded-2xl border bg-white p-3 text-sm shadow-xl">{notes.length ? notes.map(n => <p key={n} className="border-b py-2 last:border-0">{n}</p>) : <p className="py-2 text-stone-500">You are all caught up.</p>}</div>}</div>
+          <div className="relative ml-auto mr-4"><button aria-label={unread.length ? `Notifications, ${unread.length} unread` : 'Notifications'} aria-expanded={bell} className="relative rounded-full p-2 hover:bg-cream" onClick={() => setBell(!bell)}><Bell size={18} />{unread.length > 0 && <span className="absolute right-0 top-0 grid h-4 min-w-4 place-items-center rounded-full bg-rose px-1 text-[10px] font-bold leading-none text-white">{unread.length > 9 ? '9+' : unread.length}</span>}</button>
+            {bell && <div className="pop absolute right-0 z-40 mt-2 w-80 rounded-2xl border bg-white p-3 text-sm shadow-xl">
+              <p className="mb-1 px-1 text-xs font-semibold uppercase tracking-wide text-stone-400">Notifications</p>
+              {notifications.length ? <div className="max-h-80 space-y-1 overflow-y-auto">{notifications.map(n =>
+                <button key={n.notificationId} onClick={() => { if (!n.readAt) void markNotificationRead(n.sortKey) }}
+                  className={cx('block w-full rounded-xl px-3 py-2 text-left transition hover:bg-cream', !n.readAt && 'bg-amber-50')}>
+                  <span className="flex items-start justify-between gap-2"><b className={cx('text-sm', n.readAt ? 'font-normal text-stone-600' : 'text-stone-900')}>{n.title}</b><span className="shrink-0 pt-0.5 text-[10px] text-stone-400">{relTime(n.createdAt)}</span></span>
+                  <span className="mt-0.5 block text-xs text-stone-500">{n.message}</span>
+                </button>)}</div> : <p className="py-2 text-stone-500">You are all caught up.</p>}
+            </div>}</div>
           <button className="flex items-center gap-1 text-sm text-plum" onClick={async () => { await logout(); nav('/') }}><LogOut size={16} />Log out</button>
         </header>
         <main className="mx-auto max-w-6xl space-y-6 p-4 md:p-8">{error && <p role="alert" className="rounded-xl bg-red-100 p-3 text-sm text-red-700">{error} <button className="underline" onClick={refresh}>Retry</button></p>}{loading && <p className="text-sm text-stone-500">Loading…</p>}<Outlet /></main>

@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, BadgeCheck, Bot, CalendarHeart, Flower2, HandHeart, Menu, Recycle, Soup, Truck, X } from 'lucide-react'
+import { ArrowRight, Bot, CalendarHeart, Flower2, HandHeart, Menu, Recycle, Soup, Truck, X } from 'lucide-react'
 import { useData } from '../context/DataContext'
 import { Btn, Logo } from '../components/ui'
 
@@ -8,9 +8,10 @@ const crop = (img: string, pos: string, size = '220%') => ({ backgroundImage: `u
 const nav = [['How it works', '#how'], ['Impact', '#impact'], ['Partners', '#partners'], ['Journey', '#journey']]
 
 export default function Landing() {
-  const { requests, users } = useData(), [open, setOpen] = useState(false)
-  const done = requests.filter(r => r.status === 'COMPLETED'), kg = (p: string) => done.filter(r => r.type === p).reduce((s, r) => s + r.qty, 0)
-  const partners = users.filter(u => u.verified && (u.role === 'NGO' || u.role === 'RECYCLER'))
+  const { platformImpact, refreshPublic } = useData(), [open, setOpen] = useState(false)
+  useEffect(() => { void refreshPublic() }, [refreshPublic])
+  const kg = (p: 'FOOD' | 'FLOWER') => p === 'FOOD' ? platformImpact?.foodKg ?? 0 : platformImpact?.flowerKg ?? 0
+  const verifiedPartners = platformImpact?.partners ?? 0
   return <div>
     <header className="sticky top-0 z-40 border-b border-amber-200/60 bg-cream/90 backdrop-blur">
       <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-2"><Link to="/" aria-label="ReUtsav home"><Logo /></Link>
@@ -44,13 +45,12 @@ export default function Landing() {
       <ol className="grid gap-6 md:grid-cols-3">{[[CalendarHeart, 'Register your wedding', 'Add the date, venue, city and guest count.'], [Bot, 'Describe what is left', 'The assistant drafts a listing. You edit it before it goes live.'], [HandHeart, 'Approve a partner', 'Compare ranked matches, accept a request and confirm collection.']].map(([I, t, d]: any, i) =>
         <li key={t} className="rounded-2xl bg-cream p-6"><span className="mb-3 grid h-11 w-11 place-items-center rounded-full bg-forest text-white"><I size={20} /></span><h3 className="text-lg">Step {i + 1}: {t}</h3><p className="mt-1 text-sm text-stone-600">{d}</p></li>)}</ol></div></section>
 
-    <section id="impact" className="mx-auto max-w-6xl px-5 py-16"><h2 className="mb-2 text-center text-3xl">Impact so far</h2><p className="mb-8 text-center text-sm text-stone-500">Counted from confirmed collections. Demo data is illustrative.</p>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{[[kg('FOOD'), 'kg food recovered', 'text-forest'], [kg('FLOWER'), 'kg flowers recovered', 'text-rose'], [done.length, 'collections completed', 'text-plum'], [partners.length, 'verified partners', 'text-marigold']].map(([v, l, c]: any) =>
+    <section id="impact" className="mx-auto max-w-6xl px-5 py-16"><h2 className="mb-2 text-center text-3xl">Impact so far</h2><p className="mb-8 text-center text-sm text-stone-500">Counted from confirmed collections reported by the platform.</p>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{[[kg('FOOD'), 'kg food recovered', 'text-forest'], [kg('FLOWER'), 'kg flowers recovered', 'text-rose'], [platformImpact?.completedCount ?? 0, 'collections completed', 'text-plum'], [verifiedPartners, 'verified partners', 'text-marigold']].map(([v, l, c]: any) =>
         <div key={l} className="rounded-2xl border border-amber-200/60 bg-white p-6 text-center"><p className={`font-serif text-4xl font-black ${c}`}>{v}</p><p className="mt-1 text-sm text-stone-600">{l}</p></div>)}</div></section>
 
     <section id="partners" className="bg-white/80 py-16"><div className="mx-auto max-w-6xl px-5"><h2 className="mb-8 text-center text-3xl">Verified partners</h2>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{partners.map(p => <div key={p.id} className="rounded-2xl border p-5 transition hover:shadow-lg"><BadgeCheck className="text-forest" />
-        <h3 className="mt-2 text-base">{p.name}</h3><p className="text-xs text-stone-500">{p.role === 'NGO' ? 'NGO' : 'Flower recycler'} · {p.city}</p></div>)}</div></div></section>
+      {verifiedPartners > 0 && <p className="text-sm text-stone-500">Authoritative partner count from the platform: {verifiedPartners}. Individual profiles require sign-in.</p>}</div></section>
 
     <section id="journey" className="mx-auto max-w-6xl px-5 py-16"><h2 className="mb-8 text-center text-3xl">Two journeys, one platform</h2>
       <div className="grid gap-6 md:grid-cols-2">{[['Food journey', Soup, ['Listed', 'Safety review', 'NGO request', 'Collected'], 'text-forest'], ['Flower journey', Flower2, ['Listed', 'Matched', 'Offer accepted', 'Recycled'], 'text-rose']].map(([t, I, st, c]: any) =>
@@ -62,6 +62,6 @@ export default function Landing() {
         <p className="mx-auto mt-2 max-w-md text-sm text-stone-600">It takes a few minutes to list what is left. Partners do the rest.</p><div className="mt-6 flex flex-wrap justify-center gap-3">{[['ORGANIZER', 'Join as organizer'], ['NGO', 'Join as NGO'], ['RECYCLER', 'Join as recycler']].map(([r, t]) => <Link key={r} to={`/register?role=${r}`}><Btn v={r === 'ORGANIZER' ? 'p' : 'o'} className="px-6 py-3 text-base">{t}</Btn></Link>)}</div></div></div></section>
 
     <footer className="bg-forest py-10 text-white"><div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5"><Logo light />
-      <p className="flex items-center gap-2 text-sm text-white/80"><Truck size={16} />Every celebration deserves a second life.</p><p className="text-xs text-white/60">Demo data is illustrative</p></div></footer>
+      <p className="flex items-center gap-2 text-sm text-white/80"><Truck size={16} />Every celebration deserves a second life.</p><p className="text-xs text-white/60">Verified impact only</p></div></footer>
   </div>
 }

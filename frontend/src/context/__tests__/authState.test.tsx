@@ -15,7 +15,7 @@ let state: State
 
 const fakeFetch = vi.fn(async (input: string, _init?: RequestInit) => {
   const url = String(input)
-  const path = url.replace(/^.*\/api\/v1/, '')
+  const path = url.replace(/^.*\/api\/v1/, '').split('?')[0]
   if (state.expired && !path.startsWith('/auth/')) {
     return json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Please log in' } }, 401)
   }
@@ -31,6 +31,10 @@ const fakeFetch = vi.fn(async (input: string, _init?: RequestInit) => {
     return json({ success: true, items: path === '/food' ? Array.from({ length: state.listings }, (_, i) => ({ foodId: `f${i}` })) : [] })
   }
   if (path === '/requests') return json({ success: true, items: [] })
+  if (path === '/impact/me' || path === '/impact/platform') {
+    return json({ success: true, confirmedCompletions: 0, mealsRescued: 0, kgFlowersRecycled: 0, co2SavedKg: 0, waterSavedLitres: 0 })
+  }
+  if (path === '/notifications') return json({ success: true, items: [] })
   return json({ success: true })
 })
 

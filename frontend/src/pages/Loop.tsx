@@ -1,12 +1,23 @@
 import { FormEvent, useEffect, useState } from 'react'
-import { ImagePlus, Search, Sparkles } from 'lucide-react'
+import { ImagePlus, Pencil, Search, Sparkles, Trash2 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useData } from '../context/DataContext'
 import { Badge, Btn, Card, Empty, Field, inp } from '../components/ui'
 import Matches from '../components/Matches'
 import { Match } from '../services/matching'
-import { clearListingPrefill, ListingPrefill, readListingPrefill } from '../services/ai'
+import { clearListingPrefill, ListingPrefill, readListingPrefill, toDatetimeLocal } from '../services/ai'
 import { Listing, LType } from '../types'
+
+const FOOD_CATS = ['VEG', 'NON_VEG', 'RICE', 'CURRY', 'BREAD', 'SWEETS', 'SNACKS', 'BEVERAGE', 'OTHER']
+const FLOWER_CONDS = ['GOOD', 'FAIR', 'MIXED', 'WET', 'DAMAGED', 'UNKNOWN']
+
+/** Snapshot of an existing listing for the inline edit form; deadline is normalised for datetime-local. */
+const editInit = (l: Listing) => ({
+  title: l.title, qty: String(l.qty), city: l.city, deadline: toDatetimeLocal(l.deadline),
+  a: l.type === 'FOOD' ? (l.extra?.storage ?? '') : (l.extra?.cond ?? 'GOOD'),
+  b: l.type === 'FOOD' ? '' : (l.extra?.contam ?? 'NONE'),
+  cat: l.extra?.cat ?? 'VEG',
+})
 
 type FormState = {
   weddingId: string; title: string; qty: string; mode: 'DONATE' | 'SELL'; price: string
@@ -41,6 +52,13 @@ function NewListing({ type }: { type: LType }) {
   }
   const [f, setF] = useState<FormState>(seeded), [err, setErr] = useState<Record<string, string>>({}), [busy, setBusy] = useState(false), [img, setImg] = useState<string>()
   useEffect(() => { if (aiDraft) clearListingPrefill() }, [aiDraft])
+  // On a hard refresh or direct navigation the wedding list can still be loading when this form
+  // mounts, leaving weddingId empty while the select visually shows the first option. Adopt it once available.
+  const firstWeddingId = mine[0]?.id
+  useEffect(() => {
+    if (!firstWeddingId) return
+    setF(prev => prev.weddingId ? prev : { ...prev, weddingId: firstWeddingId })
+  }, [firstWeddingId])
   const set = (k: string, v: string) => setF({ ...f, [k]: v })
   const save = async (e: FormEvent) => {
     e.preventDefault(); const er: Record<string, string> = {}
@@ -87,21 +105,57 @@ function NewListing({ type }: { type: LType }) {
 }
 
 function Row({ l }: { l: Listing }) {
-  const { user } = useAuth(), { fetchMatches, requestListing, notify } = useData(), [open, setOpen] = useState(false), [ms, setMs] = useState<Match[] | null>(null), [qty, setQty] = useState(String(l.qty)), [price, setPrice] = useState(l.price ? String(l.price) : ''), [busy, setBusy] = useState(false)
+  const { user } = useAuth(), { fetchMatches, requestListing, updateListing, withdrawListing, notify } = useData(), [open, setOpen] = useState(false), [ms, setMs] = useState<Match[] | null>(null), [qty, setQty] = useState(String(l.qty)), [price, setPrice] = useState(l.price ? String(l.price) : ''), [busy, setBusy] = useState(false)
+  const [editing, setEditing] = useState(false), [ef, setEf] = useState(() => editInit(l)), [ebusy, setEbusy] = useState(false)
   const isOwner = l.organizerId === user!.id, partner = user!.role === 'NGO' || user!.role === 'RECYCLER'
+  // The backend blocks withdrawal once any quantity is reserved and forbids editing completed/withdrawn listings.
+  const editable = isOwner && l.status === 'AVAILABLE'
   const send = async () => {
     if (!user!.verified) return notify('Only verified partners can send requests', true)
     if (l.type === 'FOOD' && l.safety !== 'ELIGIBLE') return notify('This food has not passed the safety review', true)
     if (!(+qty > 0) || +qty > l.qty) return notify(`Quantity must be between 1 and ${l.qty} kg`, true)
     setBusy(true); await requestListing(l, user!, +qty, price ? +price : undefined); setBusy(false); setOpen(false)
   }
+  const setE = (k: string, v: string) => setEf({ ...ef, [k]: v })
+  const saveEdit = async () => {
+    if (ef.title.trim().length < 2) return notify(l.type === 'FOOD' ? 'Food name needs at least 2 characters' : 'Flower type needs at least 2 characters', true)
+    if (!(+ef.qty > 0)) return notify('Quantity must be greater than zero', true)
+    if (!ef.city.trim()) return notify('Enter a city', true)
+    if (!ef.deadline) return notify('Set a pickup deadline', true)
+    setEbusy(true)
+    const ok = await updateListing(l, { title: ef.title.trim(), qty: +ef.qty, city: ef.city.trim(), deadline: ef.deadline },
+      l.type === 'FOOD' ? { cat: ef.cat, storage: ef.a } : { cond: ef.a, contam: ef.b })
+    setEbusy(false); if (ok) { setEditing(false); setMs(null); setOpen(false) }
+  }
+  const withdraw = async () => {
+    if (!window.confirm('Withdraw this listing? Partners will no longer be able to request it.')) return
+    const ok = await withdrawListing(l); if (ok) { setEditing(false); setOpen(false); setMs(null) }
+  }
   return <Card className="pop space-y-2">
     <div className="flex items-start justify-between gap-2"><div><h3 className="text-base">{l.title}</h3><p className="text-xs text-stone-500">{l.qty} kg · {l.city} · {l.mode === 'SELL' ? `₹${l.price}` : 'Donation'}</p></div>
       <div className="flex flex-col items-end gap-1"><Badge s={l.status} />{l.safety && <Badge s={l.safety} />}</div></div>
     {l.image && <img src={l.image} alt={l.title} className="h-32 w-full rounded-xl object-cover" />}
     <p className="text-sm text-stone-600">{l.detail}</p><p className="text-xs text-stone-500">Pick up before {new Date(l.deadline).toLocaleString()}</p>
-    {isOwner && <><Btn v="o" onClick={() => { setOpen(!open); if (!open) { setMs(null); fetchMatches(l).then(setMs).catch(e => { setOpen(false); notify(e.message, true) }) } }}><Sparkles size={14} />{open ? 'Hide matches' : 'Find partners'}</Btn>
-      {open && (l.type === 'FOOD' && l.safety !== 'ELIGIBLE' ? <p className="text-sm text-amber-700">Matching starts once a reviewer marks this food eligible.</p> : (ms ? <Matches items={ms} /> : <p className="text-sm text-stone-500">Finding partners…</p>))}</>}
+    {isOwner && <div className="space-y-2">
+      <div className="flex flex-wrap gap-2">
+        <Btn v="o" onClick={() => { setOpen(!open); if (!open) { setMs(null); fetchMatches(l).then(setMs).catch(e => { setOpen(false); notify(e.message, true) }) } }}><Sparkles size={14} />{open ? 'Hide matches' : 'Find partners'}</Btn>
+        {editable && <Btn v="o" onClick={() => { setEf(editInit(l)); setEditing(!editing) }}><Pencil size={14} />{editing ? 'Close edit' : 'Edit'}</Btn>}
+        {editable && <Btn v="o" onClick={withdraw}><Trash2 size={14} />Withdraw</Btn>}
+      </div>
+      {open && (l.type === 'FOOD' && l.safety !== 'ELIGIBLE' ? <p className="text-sm text-amber-700">Matching starts once a reviewer marks this food eligible.</p> : (ms ? <Matches items={ms} /> : <p className="text-sm text-stone-500">Finding partners…</p>))}
+      {editing && <form onSubmit={e => { e.preventDefault(); void saveEdit() }} className="grid gap-2 rounded-xl bg-cream/60 p-3 sm:grid-cols-2" noValidate>
+        <Field label={l.type === 'FOOD' ? 'Food name' : 'Flower type'}><input className={inp} value={ef.title} onChange={e => setE('title', e.target.value)} /></Field>
+        <Field label="Quantity (kg)"><input type="number" className={inp} value={ef.qty} onChange={e => setE('qty', e.target.value)} /></Field>
+        {l.type === 'FOOD'
+          ? <><Field label="Category"><select className={inp} value={ef.cat} onChange={e => setE('cat', e.target.value)}>{FOOD_CATS.map(c => <option key={c}>{c}</option>)}{ef.cat && !FOOD_CATS.includes(ef.cat) && <option value={ef.cat}>{ef.cat}</option>}</select></Field>
+              <Field label="Storage and preparation"><input className={inp} value={ef.a} onChange={e => setE('a', e.target.value)} /></Field></>
+          : <><Field label="Condition"><select className={inp} value={ef.a} onChange={e => setE('a', e.target.value)}>{FLOWER_CONDS.map(c => <option key={c}>{c}</option>)}{ef.a && !FLOWER_CONDS.includes(ef.a) && <option value={ef.a}>{ef.a}</option>}</select></Field>
+              <Field label="Contamination"><input className={inp} value={ef.b} onChange={e => setE('b', e.target.value)} placeholder="NONE, PLASTIC, WIRE" /></Field></>}
+        <Field label="City"><input className={inp} value={ef.city} onChange={e => setE('city', e.target.value)} /></Field>
+        <Field label="Pickup deadline"><input type="datetime-local" className={inp} value={ef.deadline} onChange={e => setE('deadline', e.target.value)} /></Field>
+        <div className="flex gap-2 sm:col-span-2"><Btn busy={ebusy}>Save changes</Btn><Btn v="o" onClick={() => setEditing(false)} type="button">Cancel</Btn></div>
+      </form>}
+    </div>}
     {partner && (l.status === 'AVAILABLE' || l.status === 'PARTIALLY_RESERVED') && (open ? <div className="flex flex-wrap items-end gap-2">
       <Field label="Quantity (kg)"><input type="number" className={inp + ' w-24'} value={qty} onChange={e => setQty(e.target.value)} /></Field>
       {l.mode === 'SELL' && <Field label="Your offer (₹)"><input type="number" className={inp + ' w-28'} value={price} onChange={e => setPrice(e.target.value)} /></Field>}

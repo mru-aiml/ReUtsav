@@ -30,11 +30,25 @@ export const onUnauthorized = (handler: () => void): (() => void) => {
   return () => unauthorizedHandlers.delete(handler)
 }
 
-export const delay = <T,>(v: T, ms = 500) => new Promise<T>(r => setTimeout(() => r(v), ms))
+export interface ApiResponse<T = any> {
+  body: T
+  headers: Headers
+  status: number
+}
 
-export async function api<T = any>(path: string, method = 'GET', body?: unknown): Promise<T> {
+/** Encode query parameters without turning operator-provided values into path fragments. */
+export const query = (params: Record<string, string | number | boolean | null | undefined>): string => {
+  const search = new URLSearchParams()
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== null && value !== undefined && value !== '') search.set(key, String(value))
+  })
+  const text = search.toString()
+  return text ? `?${text}` : ''
+}
+
+export async function apiWithMeta<T = any>(path: string, method = 'GET', body?: unknown, extraHeaders?: Record<string, string>): Promise<ApiResponse<T>> {
   const upper = method.toUpperCase()
-  const headers: Record<string, string> = {}
+  const headers: Record<string, string> = { ...extraHeaders }
   if (body !== undefined && body !== null) headers['Content-Type'] = 'application/json'
   if (MUTATING.has(upper)) {
     const csrf = getCsrfToken()
@@ -63,5 +77,9 @@ export async function api<T = any>(path: string, method = 'GET', body?: unknown)
     if (res.status === 401 && !isAuthExchange) unauthorizedHandlers.forEach(handler => handler())
     throw new ApiError(message, code, res.status)
   }
-  return j
+  return { body: j as T, headers: res.headers, status: res.status }
+}
+
+export async function api<T = any>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  return (await apiWithMeta<T>(path, method, body)).body
 }
