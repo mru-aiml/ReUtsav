@@ -18,13 +18,23 @@ None of the items below block frontend submission. They are grouped by severity 
 
 **Action:** Re-validate the no-overbooking guarantee against DynamoDB Local or AWS before production. Optionally mark the moto-based concurrency test as `xfail`/`skip` under mock to avoid a misleading red, or add a DynamoDB-Local-backed variant. (Backend-owned; out of Phase 4 frontend scope.)
 
-### A.2 Dev `local_json` store stability observed during testing — Medium (dev-only)
-During the browser run the backend emitted a transient `Local persistent store write failed: OSError` and returned a brief `503`, and at least one process restart occurred (a browser session was lost once afterwards). Additionally, the two repository store files (`.local_data/reutsav_store.json` and `backend/.local_data/reutsav_store.json`) remained empty during the run even though the live backend was serving persisted data — indicating the effective dev store path/cwd (or an in-memory fallback) differs from the checked-in path.
+### A.2 Dev `local_json` instability during testing — ROOT CAUSE FOUND: C: drive full (environment, not code)
+During the browser run the backend emitted `Local persistent store write failed: OSError` and returned brief `503` windows (a browser session was lost once afterwards).
 
-- This is specific to the **development** `local_json` backend. Production strictly requires `STORAGE_BACKEND=dynamodb` (enforced by `Settings.enforce_production_guardrails`), so this does not affect the production data path.
-- Likely contributors: multiple stale Python/uvicorn processes from earlier sessions contending for the same file, and/or a `--reload` restart window during which a write raced.
+**Definitive diagnosis (reproduced and resolved):**
 
-**Action:** Before further E2E, ensure a single clean backend process, confirm the intended `LOCAL_STORAGE_PATH`/cwd, and prefer DynamoDB Local for persistence/concurrency-sensitive testing. (Environment/ops; no code change required for submission.)
+- The store write failure is **`OSError [Errno 28] No space left on device`** — the **C: drive is completely full (0 GB free of 237 GB)**. The dev backend's `LOCAL_STORAGE_PATH` pointed at `%TEMP%\opencode\reutsav_phase4_store.json` (on C:), so every store write (rate-limit bookkeeping happens on *every* API request) failed once free space ran out, producing the 503 bursts and the eventual process exit (code 1). Reads kept working, which is why `/health` and `/health/ready` stayed 200 while API writes failed.
+- The backend console log confirms every Phase 4 endpoint call succeeded (200/201) during periods when writes were still possible — including `POST /food`, `PATCH /food/{id}`, `POST /flowers`, `DELETE /flowers/{id}`, `POST /requests`, `PATCH /requests/{id}`, `POST /requests/{id}/confirm-pickup` ×2, `POST /food/{id}/safety-review`, `POST /notifications/mark-read`, `POST /agent/parse-listing`.
+- **Remediation applied:** the store was copied intact to `D:\Downloads\ReUtsav\.local_data\reutsav_phase4_store.json` (D: has 263 GB free) and the backend restarted with `LOCAL_STORAGE_PATH` on D:. All E2E data (5 users, 1 wedding, 1 food, 2 flowers, 1 request, 5 notifications) was preserved.
+- The two older repo store files (`.local_data/reutsav_store.json`, `backend/.local_data/reutsav_store.json`) are stale artifacts of earlier runs with different cwd/env; they are untracked and can be deleted or gitignored.
+
+This is environment-only: production strictly requires `STORAGE_BACKEND=dynamodb` (enforced by `Settings.enforce_production_guardrails`) and never touches this path.
+
+**Actions for the user:**
+
+1. **Free space on C:** — 0 bytes free will break far more than this dev server (browsers, OS updates, the OpenCode app itself). Candidates observed: `%LOCALAPPDATA%\Temp` (~657 MB) and the OpenCode share dir (~1.2 GB); the bulk of usage is elsewhere and was not touched.
+2. Keep the dev store on D: (`.local_data/reutsav_phase4_store.json`) or set `LOCAL_STORAGE_PATH` explicitly in future runs.
+3. Prefer DynamoDB Local for persistence/concurrency-sensitive testing before production.
 
 ### A.3 Full backend `pytest` collection still blocked by legacy tests — Low (pre-existing)
 `backend/tests/test_auth_security.py` and `backend/tests/test_phase1_security.py` import a removed `DB` symbol from `backend.app.main`, so a full `pytest` run fails at collection. The targeted Phase 2/3 suites run clean via explicit paths. Pre-existing; not introduced by Phase 4.

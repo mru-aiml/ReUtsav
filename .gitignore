@@ -13,6 +13,7 @@ htmlcov/
 .env
 .env.local
 backend/.env
+.local_data/
 backend/.local_data/
 frontend/.env
 *.local.json
