@@ -11,7 +11,7 @@ const mapR = (q: any): Req => ({ id: q.requestId, listingId: q.listingId, type: 
   price: q.offeredPrice ?? undefined, status: q.status, pickup: q.pickupTime ?? undefined, confirmed: q.confirmedBy.map((x: string) => (x === 'ORGANIZER' ? 'O' : 'P')) })
 const mapW = (w: any): Wedding => ({ id: w.weddingId, organizerId: w.organizerId, name: w.weddingName, date: w.eventDate, venue: w.venue, guests: w.guestCount, city: w.city })
 
-type Extra = { cat?: string; storage?: string; cond?: string; contam?: string }
+type Extra = { cat?: string; storage?: string; preparedAt?: string; storageDetails?: string; cond?: string; contam?: string }
 interface Ctx {
   users: User[]; weddings: Wedding[]; listings: Listing[]; requests: Req[]; toast: { msg: string; err?: boolean } | null; loading: boolean; error: string | null
   notify: (msg: string, err?: boolean) => void; refresh: () => Promise<void>; reset: () => void
@@ -53,7 +53,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const addWedding: Ctx['addWedding'] = w => act(async () => { await api('/weddings', 'POST', { weddingName: w.name, eventDate: w.date, venue: w.venue, guestCount: w.guests, city: w.city }); return 'Wedding saved' })
   const addListing: Ctx['addListing'] = (l, x) => act(async () => {
     const common = { weddingId: l.weddingId, quantityKg: l.qty, askingPrice: l.mode === 'SELL' ? l.price : undefined, pickupDeadline: l.deadline, city: l.city }
-    if (l.type === 'FOOD') await api('/food', 'POST', { ...common, foodName: l.title, category: x?.cat ?? 'VEG', preparedAt: new Date().toISOString(), storageCondition: x?.storage || 'Not specified', recoveryMode: l.mode === 'DONATE' ? 'DONATE' : 'AFFORDABLE_SALE' })
+    if (l.type === 'FOOD') await api('/food', 'POST', { ...common, foodName: l.title, category: x?.cat ?? 'VEG', preparedAt: x?.preparedAt || new Date().toISOString(), storageCondition: x?.storage || 'Not specified', storageDetails: x?.storageDetails, recoveryMode: l.mode === 'DONATE' ? 'DONATE' : 'AFFORDABLE_SALE' })
     else await api('/flowers', 'POST', { ...common, flowerType: l.title, condition: x?.cond ?? 'GOOD', contamination: x?.contam ?? 'NONE', recoveryMode: l.mode })
     return 'Listing published'
   }).then(ok => ok)

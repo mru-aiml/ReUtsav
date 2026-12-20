@@ -65,10 +65,16 @@ def _promote_admin(app, uid: str) -> None:
     app.state.db.users.update(uid, {"role": "ADMIN", "roles": ["ADMIN"]}, expected_version=int(u["version"]))
 
 
-def test_ai_router_not_mounted_in_phase_2(env):
+def test_ai_router_mount_scope_in_phase_3(env):
+    """Phase 3 adds only the read-only parse-listing route; other AI routes stay absent."""
     _app, tc, _ = env
-    assert tc.post("/api/v1/agent/parse-listing", json={"text": "10 kg marigold"}).status_code == 404
+    spec = tc.get("/openapi.json").json()
+    agent_paths = [p for p in spec["paths"] if "/agent" in p]
+    assert agent_paths == ["/api/v1/agent/parse-listing"]
+    methods = {"get", "post", "put", "patch", "delete", "options", "head"}
+    assert sum(key in methods for key in spec["paths"][agent_paths[0]]) == 1
     assert tc.post("/api/v1/agent/chat", json={"message": "hi"}).status_code == 404
+    assert tc.post("/api/v1/agent/recommendations", json={"listingId": "x"}).status_code == 404
 
 
 def test_cors_allowlist_strict(env):

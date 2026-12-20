@@ -39,8 +39,15 @@ uvicorn app.main:app --reload
 ```
 
 ### Run Tests (includes real `boto3` DynamoDB tests via `moto`)
+
+From the repository root (recommended; root `pytest.ini` maps `app` to `backend/app`):
 ```bash
-pytest -v tests
+python -m pytest -q
+```
+
+Or from `backend/`:
+```bash
+python -m pytest -q tests
 ```
 
 ### AWS Deployment (SAM)

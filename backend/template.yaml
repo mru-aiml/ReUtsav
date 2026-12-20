@@ -66,6 +66,7 @@ Resources:
                 - dynamodb:Query
                 - dynamodb:BatchGetItem
                 - dynamodb:ConditionCheckItem
+                - dynamodb:TransactWriteItems
                 - dynamodb:DescribeTable
               Resource:
                 - !GetAtt UsersTable.Arn
