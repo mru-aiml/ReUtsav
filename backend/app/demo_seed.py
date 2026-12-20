@@ -9,10 +9,15 @@ these conditions hold:
 
 Design rules (details in audit/DEMO_DATA_INITIALIZATION_REPORT.md):
 
-- Idempotent: a persistent marker audit event short-circuits later startups;
-  every record creation is additionally guarded by existence checks and the
-  repositories' duplicate errors, so partial runs resume without duplicating
-  or overwriting anything.
+- Idempotent: a persistent marker audit event short-circuits the full seed on
+  later startups; every record creation is additionally guarded by existence
+  checks and the repositories' duplicate errors, so partial runs resume
+  without duplicating or overwriting anything.
+- Password reconciliation: on every gated startup the three demo accounts'
+  password hashes are re-checked against DEMO_SEED_PASSWORD and repaired when
+  stale (e.g. when the first seed ran before DEMO_SEED_PASSWORD was set).
+  Reconciliation touches ONLY the known synthetic demo user IDs/emails whose
+  stored userId matches the demo spec exactly; normal users are never touched.
 - Never touches user-created records: demo content lives exclusively under
   dedicated demo accounts; existing records are only read, never updated
   (the single exception is completing the safety-review state of a demo food
@@ -37,9 +42,9 @@ from typing import Any, Optional
 
 from app.api.deps import ServiceContainer
 from app.core.config import Settings
-from app.core.security import hash_password
+from app.core.security import ALGO_ARGON2ID, hash_password, verify_password
 from app.database.connection import DatabaseContainer
-from app.database.repositories.base import DuplicateRecordError
+from app.database.repositories.base import DuplicateRecordError, VersionConflictError
 from app.models.enums import normalize_city
 from app.schemas.listing import FlowerIn, FoodIn
 from app.schemas.request import RequestIn, RequestPatch
@@ -216,6 +221,98 @@ def ensure_demo_accounts(
         except DuplicateRecordError:
             existing.append(spec)
     return created, existing
+
+
+def demo_seed_password() -> str:
+    """Configured demo password (empty string when unset). Never logged verbatim."""
+    return os.getenv("DEMO_SEED_PASSWORD", "").strip()
+
+
+def reconcile_demo_account_passwords(
+    db: DatabaseContainer,
+    password: str,
+    logger: Optional[logging.Logger] = None,
+    services: Optional[ServiceContainer] = None,
+) -> dict[str, Any]:
+    """Repair demo account password hashes so they match ``password``.
+
+    Safety rules (strictly enforced):
+    - Only the three synthetic demo specs in DEMO_ACCOUNTS are considered.
+    - An account is only modified when its stored userId equals the demo spec's
+      userId AND its email equals the demo spec email. A record occupying a demo
+      email under a different userId (e.g. a real registered user) is never
+      touched; it is skipped with a warning instead.
+    - Accounts whose stored hash already verifies against ``password`` are left
+      untouched (no write, no version bump).
+    - When ``password`` is empty (DEMO_SEED_PASSWORD unset) nothing is modified.
+
+    Returns a summary dict. Never logs passwords or hashes.
+    """
+    log = logger or logging.getLogger("reutsav.demo_seed")
+    summary: dict[str, Any] = {
+        "checked": 0,
+        "alreadyCorrect": [],
+        "reconciled": [],
+        "missing": [],
+        "skippedForeignRecord": [],
+        "skippedNoPassword": not bool(password),
+    }
+    if not password:
+        return summary
+
+    for spec in DEMO_ACCOUNTS:
+        user = db.users.get_by_email(spec.email)
+        summary["checked"] += 1
+        if user is None:
+            summary["missing"].append(spec.email)
+            log.info("Demo account %s (%s) does not exist yet.", spec.email, spec.role)
+            continue
+        if str(user.get("userId", "")) != spec.user_id:
+            # The demo email is occupied by a non-demo record: never touch it.
+            summary["skippedForeignRecord"].append(spec.email)
+            log.warning(
+                "Demo email %s is held by a different user id; refusing to modify that record.",
+                spec.email,
+            )
+            continue
+        stored_hash = str(user.get("passwordHash") or "")
+        algo = str(user.get("passwordAlgo") or ALGO_ARGON2ID)
+        valid, _needs_rehash = verify_password(password, stored_hash, algo)
+        if valid:
+            summary["alreadyCorrect"].append(spec.email)
+            log.info("Demo account %s (%s) exists; password already matches DEMO_SEED_PASSWORD.", spec.email, spec.role)
+            continue
+        new_hash, new_algo = hash_password(password)
+        try:
+            db.users.update(
+                spec.user_id,
+                {
+                    "passwordHash": new_hash,
+                    "passwordAlgo": new_algo,
+                    "updatedAt": _now(),
+                },
+                expected_version=int(user.get("version", 1)),
+            )
+        except (VersionConflictError, DuplicateRecordError) as exc:
+            summary["missing"].append(spec.email)
+            log.warning("Could not reconcile demo account %s (%s): %s", spec.email, type(exc).__name__, exc)
+            continue
+        summary["reconciled"].append(spec.email)
+        log.info(
+            "Demo account %s (%s) existed with a stale password hash; reconciled to DEMO_SEED_PASSWORD.",
+            spec.email,
+            spec.role,
+        )
+
+    if summary["reconciled"] and services is not None:
+        services.audit.record(
+            actor_id="system",
+            action="DEMO_PASSWORD_RECONCILED",
+            resource_type="DEMO_SEED",
+            resource_id=DEMO_SEED_MARKER_ENTITY,
+            metadata={"accounts": summary["reconciled"]},
+        )
+    return summary
 
 
 def demo_seed_marker_present(db: DatabaseContainer) -> bool:
@@ -467,12 +564,18 @@ def seed_demo_data(db: DatabaseContainer, services: ServiceContainer, logger: Op
     log = logger or logging.getLogger("reutsav.demo_seed")
     ts = _now()
 
-    env_password = os.getenv("DEMO_SEED_PASSWORD", "").strip()
+    env_password = demo_seed_password()
     generated_password = not env_password
     password = env_password or secrets.token_urlsafe(12)
     pw_hash, pw_algo = hash_password(password)
 
     created_accounts, existing_accounts = ensure_demo_accounts(db, pw_hash, pw_algo)
+    # Repair hashes of accounts left over from earlier partial runs (they were
+    # never modified by ensure_demo_accounts). Freshly created accounts already
+    # match and are verified no-ops here.
+    password_summary = reconcile_demo_account_passwords(
+        db, env_password, logger=log, services=services if env_password else None
+    )
     if generated_password and created_accounts:
         # The one-time credential is shown only in the server log (deployment-owner
         # access). It is never stored, committed, or sent to the browser.
@@ -517,6 +620,7 @@ def seed_demo_data(db: DatabaseContainer, services: ServiceContainer, logger: Op
     return {
         "accountsCreated": len(created_accounts),
         "accountsExisting": len(existing_accounts),
+        "passwordReconciliation": password_summary,
         "wedding": wedding_state,
         "foodListings": {k: ("created" if v else None) for k, v in food.items()},
         "flowerListings": {k: ("created" if v else None) for k, v in flowers.items()},
@@ -530,16 +634,35 @@ def maybe_seed_demo_data(
     settings: Settings,
     logger: Optional[logging.Logger] = None,
 ) -> None:
-    """Startup entry point. Seeds demo data only for the exact demo configuration,
-    only when the marker audit event is absent, and never crashes startup."""
+    """Startup entry point. Seeds demo data only for the exact demo configuration.
+
+    When the marker audit event is already present the full seed is skipped, but
+    demo account password hashes are still reconciled against DEMO_SEED_PASSWORD
+    (strictly limited to the known synthetic demo accounts) so a store seeded
+    before the password env var was set can still be logged into. Never crashes
+    startup.
+    """
     log = logger or logging.getLogger("reutsav.demo_seed")
     if not demo_seed_enabled(settings):
+        log.debug(
+            "Automatic demo seeding disabled (requires APP_ENV=development, "
+            "STORAGE_BACKEND=local_json, ALLOW_DEMO_SEED=true)."
+        )
         return
+    log.info("Automatic demo seeding enabled (development + local_json + ALLOW_DEMO_SEED=true).")
     try:
         if demo_seed_marker_present(db):
-            log.debug("Demo data already initialized; skipping startup seed.")
+            log.info("Demo seed marker present; skipping full seed. Reconciling demo account passwords only.")
+            env_password = demo_seed_password()
+            if not env_password:
+                log.warning(
+                    "DEMO_SEED_PASSWORD is not set; existing demo account passwords cannot be "
+                    "reconciled. Set DEMO_SEED_PASSWORD and restart to repair demo logins."
+                )
+            summary = reconcile_demo_account_passwords(db, env_password, logger=log, services=services)
+            log.info("Demo password reconciliation on startup: %s", summary)
             return
         summary = seed_demo_data(db, services, logger=log)
         log.info("Demo data initialized for hackathon demo deployment: %s", summary)
     except Exception as exc:  # fail safe: demo seeding must never block startup
-        log.warning("Demo data initialization skipped (%s): %s", type(exc).__name__, exc)
+        log.warning("Demo data initialization failed (%s): %s", type(exc).__name__, exc)
